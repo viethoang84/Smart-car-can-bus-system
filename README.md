@@ -4,16 +4,29 @@
 Trọng tâm: tự viết Driver CAN mức thanh ghi (`PTM_CAN_Driver`) cho khối FlexCAN trên NXP S32K144.
 
 > Đồ án Thực tập Kỹ thuật – Trường Điện – Điện tử, ĐH Bách khoa Hà Nội × FSOFT Automotive (12/2026).
+> Repo gốc của nhóm: https://github.com/trieuminhpham/Smart-car-can-bus-system
 
 | Hạng mục  | Thông số                                                                                                                                                                   |
 | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Bus       | Classic CAN 2.0A, 11-bit ID, **500 kbps**, 4 × TJA1050, 2 điện trở 120 Ω                                                                                                   |
-| Giao thức | **ICD v2.1** – 17 bản tin, Little-Endian, kiểm tra DLC / miền giá trị / timeout                                                                                            |
+| Bus       | Classic CAN 2.0A, 11-bit ID, **500 kbps**, 4 × SN65HVD230 (3,3 V), 2 điện trở 120 Ω                                                                                                   |
+| Giao thức | **ICD v2.1** – 17 bản tin + 2 bản tin đi theo quãng đường (`0x150`/`0x151`), Little-Endian, kiểm tra DLC / miền giá trị / timeout                                                                                            |
 | Node      | ESP32-S3 (Gateway) · **S32K144 (Main ECU)** · ESP32-S3 (ADAS) · STM32F103 (BCM)                                                                                            |
 | An toàn   | Phiên STOP/ARM token, Lease 1 s, AEB trước + hông, Crash latch, Heartbeat, WDOG                                                                                            |
-| Tài liệu  | [ICD v2.1](docs/can_network_architecture_v2_1.html) · [Thanh ghi FlexCAN](docs/FlexCAN_S32K144_Register_Reference_Fixed.md) · [Báo cáo](Báo_cáo_TTKT.docx) · [BOM](BOM.md) |
+| Tài liệu  | [ICD v2.1](docs/can_network_architecture_v2_1.html) · [Thanh ghi FlexCAN](docs/FlexCAN_S32K144_Register_Reference_Fixed.md) · [Báo cáo](docs/Báo_cáo_TTKT.pdf) · [Slide](docs/SmartCar_CAN_Slide_HUST.pdf) · [BOM](docs/BOM.md) · [Video demo](https://drive.google.com/file/d/1gBdvlyLWbD9SucMmQRmbf1MyPFv1qx-W/view) |
 
 ---
+
+## Phần tôi phụ trách – Hoàng Quốc Việt (TV2 · Node 2 · NXP S32K144)
+
+**EN:** In this 5-person, 4-ECU CAN-bus car project I owned the motor and wheel-encoder layer of the Main ECU (NXP S32K144): dual DC-motor drive through an L298N (10 kHz PWM, direction interlock), an interrupt-driven LM393 encoder driver, speed and odometry estimation, closed-loop "drive an exact distance" and in-place turns over two new CAN frames (`0x150`/`0x151`), and encoder-based cruise control with IMU slope compensation.
+
+- **Điều khiển động cơ** – [`ecu_board.c`](firmware/Node2_MainECU_S32K144/Sources/HAL/ecu_board.c): 2 motor DC qua L298N, PWM 10 kHz (FTM0), chiều quay qua GPIO, chặn đảo chiều trực tiếp, kiểm tra cấu hình chân trước khi cấp điện.
+- **Driver encoder LM393** – [`vehicle_encoder.c`](firmware/Node2_MainECU_S32K144/Sources/HAL/vehicle_encoder.c), [`encoder_profile.h`](firmware/Common/encoder_profile.h): ngắt sườn PORT, lọc nhiễu số 0,24 ms và kiểm tra mức chân, đếm cả 2 sườn (≈ 0,51 cm/xung), phát hiện mất xung khi đang cấp PWM.
+- **Tốc độ và quãng đường** – [`wheel_input.c`](firmware/Node2_MainECU_S32K144/Sources/HAL/wheel_input.c): đọc mỗi 20 ms, lọc trượt 200 ms cho PID, phát `0x200`.
+- **Đi theo quãng đường và quay tại chỗ** – [`distance.c`](firmware/Node2_MainECU_S32K144/Sources/App/distance.c), [đặc tả](docs/distance_move.md): thiết kế 2 bản tin CAN mới `0x150`/`0x151`; tăng tốc mềm, giảm tốc 6 cm cuối, bù trớn, giữ thẳng theo chênh lệch 2 bánh, timeout và mã lỗi.
+- **Cruise control** – [`motion.c`](firmware/Node2_MainECU_S32K144/Sources/App/motion.c), [`ecu.c`](firmware/Node2_MainECU_S32K144/Sources/App/ecu.c): PID tốc độ theo encoder kèm feed-forward, bù dốc theo IMU của Node 4, giữ thẳng bằng encoder.
+- **Tích hợp hệ thống**: web Gateway (tab đi theo quãng đường, lộ trình 10×10 theo encoder, cruise); Node 3 tự khởi tạo lại cảm biến ToF khi lỗi kéo dài.
+- **Kiểm thử trên máy tính** – [`firmware/tests`](firmware/tests): mô phỏng ECU 19 kịch bản, ghép code Gateway với code ECU qua bus CAN giả 7 kịch bản, Node 3 tự phục hồi 4 kịch bản.
 
 ## 0. Hình ảnh thực tế sản phẩm
 <img width="1124" height="1312" alt="image" src="https://github.com/user-attachments/assets/01a59c51-f7c1-4cd8-97b1-c46032081ae5" /><img width="984" height="876" alt="image" src="https://github.com/user-attachments/assets/d1b8eed7-44ed-4c22-9ba0-3a153626183d" /><img width="978" height="742" alt="image" src="https://github.com/user-attachments/assets/2c9d1a2c-0a77-4319-859d-0c35676864cb" />
@@ -40,8 +53,8 @@ Trọng tâm: tự viết Driver CAN mức thanh ghi (`PTM_CAN_Driver`) cho kh�
 
 | Node            | Phần cứng                        | Vai trò                                                                | Phát (TX)                                            |
 | --------------- | -------------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------- |
-| 1 – Gateway     | ESP32-S3 + TJA1050               | Web HMI, quản lý quyền điều khiển, chuyển lệnh sang CAN                | `0x030`, `0x100`, `0x120`, `0x130`, `0x140`, `0x700` |
-| 2 – Main ECU    | **S32K144EVB** + TJA1050 + L298N | **Độc quyền điều khiển động cơ**, máy trạng thái an toàn, PID/lộ trình | `0x141`, `0x200`, `0x210`, `0x701`                   |
+| 1 – Gateway     | ESP32-S3 + SN65HVD230            | Web HMI, quản lý quyền điều khiển, chuyển lệnh sang CAN                | `0x030`, `0x100`, `0x120`, `0x130`, `0x150`, `0x700` |
+| 2 – Main ECU    | **S32K144EVB** + SN65HVD230 + L298N | **Độc quyền điều khiển động cơ**, máy trạng thái an toàn, PID/lộ trình | `0x141`, `0x151`, `0x200`, `0x210`, `0x701`                 |
 | 3 – ADAS        | ESP32-S3 + 3 cảm biến ToF        | Đo khoảng cách trước/trái/phải, quyết định AEB phía trước              | `0x050`, `0x250`, `0x702`                            |
 | 4 – Cluster/BCM | STM32F103 + IMU + LCD            | Pitch/Yaw, phát hiện va chạm, hiển thị trạng thái thật của ECU         | `0x020`, `0x300`, `0x310`, `0x703`                   |
 
@@ -58,6 +71,8 @@ Nguyên tắc: **mỗi CAN ID chỉ có đúng một Node phát**; chỉ Node 2 
 | `0x120`           | AUTO_MODE_CMD     | N1 → N2,4   |   2   | Event                   | B0 mode 0/1/2; B1 route ID                   |
 | `0x130`           | CRUISE_SET        | N1 → N2,4   |   2   | Event                   | B0 cm/s; B1 enable                           |
 | `0x140` / `0x141` | ROUTE_DATA / ACK  | N1 ↔ N2     | 8 / 4 | Theo chunk              | Lộ trình 5 bước/chunk, có ACK                |
+| `0x150`           | DISTANCE_CMD      | N1 → N2     |   8   | Event, lặp ≤ 5 × 50 ms  | seq; mm u16; hướng 1–4; PWM max/min; bù trớn |
+| `0x151`           | DISTANCE_STATUS   | N2 → N1     |   7   | 50 ms khi chạy          | seq; trạng thái; mã; đã đi i16; đích u16 (mm)|
 | `0x200`           | ODOMETRY_SPEED    | N2 → N1,4   |   4   | 50 ms                   | i16 LE cm/s; u16 LE cm                       |
 | `0x210`           | ECU_STATUS        | N2 → N1,4   |   5   | Event + 100 ms          | mode, state, stop reason, cờ, token          |
 | `0x250`           | DISTANCE_OBSTACLE | N3 → N1,2,4 |   3   | Chu kỳ + event          | trước, trái, phải (cm)                       |
@@ -72,7 +87,8 @@ Nguyên tắc: **mỗi CAN ID chỉ có đúng một Node phát**; chỉ Node 2 
 Smart-car-can-bus-system/
 
 ├── docs/
-|   ├── README.md, BOM.md, Báo_cáo_TTKT.docx
+|   ├── BOM.md, Báo_cáo_TTKT.pdf, SmartCar_CAN_Slide_HUST.pdf
+│   ├── distance_move.md                         # Đặc tả 0x150/0x151 – đi theo quãng đường
 │   ├── can_network_architecture_v2_1.html      # ICD v2.1 (mở bằng trình duyệt, chạy offline)
 │   └── FlexCAN_S32K144_Register_Reference_Fixed.md
 └── firmware/
@@ -85,12 +101,13 @@ Smart-car-can-bus-system/
     │   ├── Sources/App/                         # main (tick 5 ms), ecu (safety), motion (PID)
     │   └── SDK/                                 # S32 SDK (clock, pins, FTM, WDOG, OSIF)
     ├── Node3_ADAS_ESP32/Node3_ADAS_Single/      # Arduino sketch – ToF + AEB (FreeRTOS)
-    └── Node4_Cluster_STM32/                     # Project STM32CubeIDE + Makefile + unit test
+    ├── Node4_Cluster_STM32/                     # Project STM32CubeIDE + Makefile + unit test
+    └── tests/                                   # Mô phỏng trên máy tính: ECU, Gateway+ECU, Node 3
 ```
 
 ## 4. Phần cứng cần chuẩn bị
 
-Danh sách đầy đủ và giá: xem **[BOM.md](BOM.md)** (tổng ≈ 7,7 triệu VNĐ).
+Danh sách đầy đủ và giá: xem **[BOM.md](docs/BOM.md)** (tổng ≈ 7,7 triệu VNĐ).
 
 ### 4.1. Sơ đồ chân
 
@@ -98,15 +115,15 @@ Danh sách đầy đủ và giá: xem **[BOM.md](BOM.md)** (tổng ≈ 7,7 tri�
 
 | Chân      | Nối tới                                         |
 | --------- | ----------------------------------------------- |
-| GPIO9     | TJA1050 TXD                                     |
-| GPIO8     | TJA1050 RXD **qua mạch chuyển mức 5 V → 3,3 V** |
-| 5 V / GND | VCC / GND TJA1050                               |
+| GPIO9     | SN65HVD230 CTX                                  |
+| GPIO8     | SN65HVD230 CRX (nối thẳng, 3,3 V)              |
+| 3V3 / GND | VCC / GND SN65HVD230                            |
 
 **Node 2 – S32K144EVB Main ECU**
 
 | Chân          | Chức năng                         | Nối tới                                            |
 | ------------- | --------------------------------- | -------------------------------------------------- |
-| PTB0 / PTB1   | CAN0_RX / CAN0_TX (ALT5)          | TJA1050 RXD / TXD                                  |
+| PTB0 / PTB1   | CAN0_RX / CAN0_TX (ALT5)          | SN65HVD230 CRX / CTX                               |
 | PTD0 / PTD1   | GPIO (ALT1)                       | L298N IN1 / IN2 (bánh trái)                        |
 | PTD2 / PTD3   | GPIO (ALT1)                       | L298N IN3 / IN4 (bánh phải)                        |
 | PTD15 / PTD16 | FTM0_CH0 / CH1 (ALT2), PWM 10 kHz | L298N ENA / ENB (**tháo jumper ENA/ENB**)          |
@@ -116,7 +133,7 @@ Danh sách đầy đủ và giá: xem **[BOM.md](BOM.md)** (tổng ≈ 7,7 tri�
 
 | Chân            | Nối tới                                                     |
 | --------------- | ----------------------------------------------------------- |
-| GPIO10 / GPIO11 | TJA1050 TXD / RXD (RXD qua chuyển mức)                      |
+| GPIO10 / GPIO11 | SN65HVD230 CTX / CRX (nối thẳng)                            |
 | GPIO8 / GPIO9   | I2C SDA / SCL chung cho 3 cảm biến (400 kHz, pull-up 3,3 V) |
 | GPIO1 / GPIO2   | XSHUT VL53L0X trái (→ 0x30) / phải (→ 0x31)                 |
 | GPIO4           | LPn VL53L5CX phía trước (0x29)                              |
@@ -125,7 +142,7 @@ Danh sách đầy đủ và giá: xem **[BOM.md](BOM.md)** (tổng ≈ 7,7 tri�
 
 | Chân           | Nối tới                                                      |
 | -------------- | ------------------------------------------------------------ |
-| PB8 / PB9      | CAN RX / TX (remap) → TJA1050 RXD / TXD (PB8 chịu được 5 V)  |
+| PB8 / PB9      | CAN RX / TX (remap) → SN65HVD230 CRX / CTX                   |
 | PB10 / PB11    | I2C2 SCL / SDA → LCD (PCF8574) + IMU, 100 kHz                |
 | PB1            | INT của IMU (nếu không nối, firmware tự chuyển sang polling) |
 | PA1..PA4, PC13 | Xi-nhan trái/phải, đèn phanh, còi (tùy chọn), LED trạng thái |
@@ -134,7 +151,7 @@ Danh sách đầy đủ và giá: xem **[BOM.md](BOM.md)** (tổng ≈ 7,7 tri�
 
 1. Nối **CAN_H với CAN_H, CAN_L với CAN_L**, dùng dây xoắn đôi, bus thẳng (không hình sao).
 2. Chỉ giữ **120 Ω ở Node 1 và Node 4**. Tắt nguồn, đo CAN_H–CAN_L ≈ **60 Ω**.
-3. TJA1050 cấp **5 V**, chân S nối GND. RXD ra 5 V → **bắt buộc chuyển mức** trước khi vào ESP32-S3.
+3. SN65HVD230 cấp **3,3 V** (lấy 3V3 từ board MCU), nối thẳng CTX/CRX với MCU, không cần chuyển mức. Không cấp 5 V vào chip.
 4. **GND chung** cho tất cả các Node.
 5. Nguồn motor (pin 2S qua L298N) tách riêng nguồn logic 5 V, có **công tắc cắt motor** độc lập. Kê bánh xe khi debug.
 
@@ -178,12 +195,12 @@ Tự kiểm tra driver không cần bus: đặt `.enable_loopback = true` (hoặ
 
 - **CubeIDE:** *File → Import → Existing Projects into Workspace* → chọn `firmware/Node4_Cluster_STM32` (**không** tick *Copy projects into workspace*). Build *Debug*, nạp bằng ST-Link.
 - **Dòng lệnh:** dùng toolchain GNU Arm có trong CubeIDE, chạy `make -j8` trong thư mục Node 4 → `build/Node4_Cluster.elf/.hex/.bin`.
-- **Unit test trên PC** (194 test, gồm các test vector ICD v2.1):
+- **Unit test trên PC** (201 test, gồm các test vector ICD v2.1):
 
   ```powershell
   python -m pip install --user ziglang
   cd firmware/Node4_Cluster_STM32/tests
-  make CC="python -m ziglang cc"     # Kết quả mong đợi: "Ket qua: 194 dat, 0 loi"
+  make CC="python -m ziglang cc"     # Kết quả mong đợi: "Ket qua: 201 dat, 0 loi"
   ```
 
 - Chạy thử một mình không cần bus: đặt `CFG_CAN_LOOPBACK 1` trong `App_Cluster/node4_config.h`.
@@ -203,8 +220,9 @@ Bảng mã lý do dừng (`0x210` B2): 1 Crash · 2 lỗi phần cứng/CAN · 3
 
 -  `PTM_CAN_Driver` trên S32K144: init 10 bước, 32 MB, lọc RXIMR, ngắt + callback, Abort, chống RX_BUSY, phát hiện Overrun, Bus-Off, Loopback.
 - Chế độ **Manual** ba Node (Gateway – Main ECU – ADAS) với AEB trước/hai bên, STOP/ARM, Lease; Node 4 tham gia giám sát khi có mặt.
-- Node 4: 194/194 unit test, đã chạy với MPU-6500 + LCD 1602.
--**Cruise / Auto Map** đã có logic (PID 20 ms, giao thức lộ trình 0x140/0x141) nhưng **bị khóa** cho đến khi đo CPR encoder, đường kính bánh, khoảng cách hai bánh và chỉnh PID (`encoder_profile.h`, `SMARTCAR_CALIBRATED_ENCODERS`).
+- Node 4: 201/201 unit test, đã chạy với MPU-6500 + LCD 1602.
+- **Đi theo quãng đường** bằng encoder (`0x150`/`0x151`): đã chạy trên xe thật. **Lộ trình 10×10** (web chia thành chuỗi lệnh `0x150`: đi thẳng n ô, quay tại chỗ 90°) và **Cruise** (PID encoder + bù dốc IMU): đạt trên mô phỏng, còn hiệu chỉnh hệ số encoder, khoảng cách hai bánh và PID trên xe (`firmware/Common/encoder_profile.h`).
+- Auto Map theo giao thức lộ trình `0x140`/`0x141` (mode 2) có sẵn trong ECU nhưng web chưa dùng.
 - ENA = ENB = 0 là **thả trôi (coast)**, không phải phanh hãm. Không có cảm biến phía sau – chỉ chạy lùi trong khu vực có giám sát.
 - Đây là mô hình học tập, **không phải** hệ thống an toàn ô tô được chứng nhận.
 
@@ -212,24 +230,24 @@ Bảng mã lý do dừng (`0x210` B2): 1 Crash · 2 lỗi phần cứng/CAN · 3
 
 | Hiện tượng                              | Kiểm tra                                                                                                   |
 | --------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Không Node nào nhận được tin, `ACKERR`  | Trở bus ≈ 60 Ω? TJA1050 có 5 V? GND chung? CAN_H/CAN_L có bị đảo?                                          |
+| Không Node nào nhận được tin, `ACKERR`  | Trở bus ≈ 60 Ω? SN65HVD230 có 3,3 V? GND chung? CAN_H/CAN_L có bị đảo?                                          |
 | `STFERR` / `BIT0ERR`, TEC tăng liên tục | Sai bit timing hoặc sai clock: S32K144 phải dùng SOSCDIV2 = 8 MHz; STM32 Prescaler 4, BS1 14, BS2 3, SJW 3 |
 | `PTMCAN_Init` trả `STATUS_TIMEOUT`      | Chưa bật SOSC/SOSCDIV2 trong Clocks tool, hoặc chưa cấp clock PORTB                                        |
 | MB nhận một khung rồi đứng              | Phải đọc `CAN0->TIMER` sau khi đọc MB (driver đã làm trong `PTMCAN_Receive`)                               |
-| ESP32 nhận lỗi / reset ngẫu nhiên       | RXD 5 V đi thẳng vào GPIO – lắp mạch chuyển mức                                                            |
+| SN65HVD230 nóng / không phản hồi        | Cấp nhầm 5 V vào chân 3V3 – chip chỉ được cấp 3,3 V                                                        |
 | Xe reset khi motor khởi động            | Tách nguồn motor khỏi nguồn logic, kiểm tra dòng pin                                                       |
 
 Checklist đầy đủ: mục 19 trong [FlexCAN_S32K144_Register_Reference_Fixed.md](docs/FlexCAN_S32K144_Register_Reference_Fixed.md).
 
 ## 9. Nhóm thực hiện
 
-| Thành viên | Phụ trách                                                      |
-| ---------- | -------------------------------------------------------------- |
-| TV1        | Kiến trúc CAN, ICD v2.1, `firmware/Common`, **PTM_CAN_Driver** |
-| TV2        | Node 2 – HAL, Services, App (S32K144)                          |
-| TV3        | Node 3 – ADAS, AEB                                             |
-| TV4        | Node 4 – Cluster/BCM, IMU, LCD                                 |
-| TV5        | Node 1 – Gateway, Web HMI, phần cứng & nguồn                   |
+| Thành viên | Họ tên             | Phụ trách                                                      |
+| ---------- | ------------------ | -------------------------------------------------------------- |
+| TV1        | Phạm Triệu Minh    | Kiến trúc CAN, ICD v2.1, `firmware/Common`, **PTM_CAN_Driver** |
+| TV2        | Hoàng Quốc Việt    | Node 2 – động cơ, encoder, đi theo quãng đường, cruise (S32K144) |
+| TV3        | Nghiêm Đức An      | Node 3 – ADAS, AEB                                             |
+| TV4        | Nguyễn Lê Việt Anh | Node 4 – Cluster/BCM, IMU, LCD                                 |
+| TV5        | Bùi Trọng Nam Anh  | Node 1 – Gateway, Web HMI, phần cứng & nguồn                   |
 
 Sinh viên: Nghiêm Đức An, Bùi Trọng Nam Anh, Nguyễn Lê Việt Anh, Phạm Triệu Minh, Hoàng Quốc Việt.
 
